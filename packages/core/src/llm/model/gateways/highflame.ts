@@ -166,14 +166,17 @@ export class HighflameGateway extends MastraModelGateway {
   }): Promise<GatewayLanguageModel> {
     const baseURL = await this.buildUrl(`${providerId}/${modelId}`);
 
-    // `apiKey` is whatever Mastra resolved. When resolveAuth supplied a BYOK
-    // key it is that; otherwise it is the Highflame credential, which must NOT
-    // go on Authorization — so it is moved to the Highflame header and the
-    // Authorization slot is left empty for the gateway to fill in brokered mode.
-    const highflameKey = headers?.[HIGHFLAME_API_KEY_HEADER] ?? (await this.getApiKey(modelId));
+    // The gateway credential is read from the environment, NEVER from the
+    // incoming `headers`. Taking it from headers would let a caller inject
+    // `x-highflame-apikey` and have it used as the gateway credential — the
+    // same defect as mastra#21780, where caller headers overrode Mastra's own
+    // gateway authorization. The environment is the only authoritative source.
+    const highflameKey = await this.getApiKey(modelId);
     const byokKey = process.env[HIGHFLAME_PROVIDER_KEY_ENV] ?? '';
     const usingByok = apiKey === byokKey && byokKey !== '';
 
+    // Order matters: the caller's headers are spread FIRST so the Highflame
+    // credential below cannot be displaced by one of the same name (mastra#21780).
     const gatewayHeaders: Record<string, string> = {
       'User-Agent': MASTRA_USER_AGENT,
       ...headers,

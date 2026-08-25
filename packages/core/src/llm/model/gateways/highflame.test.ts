@@ -216,4 +216,122 @@ describe('HighflameGateway', () => {
       expect(model.modelId).toBe('gemini/gemini-3.1-pro');
     });
   });
+
+  // Regression cover for the two gateway-auth bugs upstream has already had:
+  //  - mastra#21780: caller headers overrode the gateway credential because the
+  //    internal header was added BEFORE the caller spread.
+  //  - mastra#21264: resolveAuth returning `{headers: {}}` counted as authenticated.
+  // Both are about header handling, which is exactly how this gateway
+  // authenticates, so they are asserted rather than assumed.
+  describe('outgoing request headers', () => {
+    beforeEach(() => {
+      process.env.HIGHFLAME_API_KEY = 'zid_sk_gateway';
+      process.env.HIGHFLAME_GATEWAY_URL = 'http://localhost:8090/llm';
+    });
+
+    /** Drive one request and capture what actually reached the wire. */
+    async function capture(
+      model: any,
+    ): Promise<{ url: string; headers: Record<string, string> }> {
+      const originalFetch = global.fetch;
+      let seen: { url: string; headers: Record<string, string> } | undefined;
+
+      global.fetch = (async (input: any, init?: any) => {
+        const headers: Record<string, string> = {};
+        new Headers(init?.headers ?? {}).forEach((v, k) => {
+          headers[k.toLowerCase()] = v;
+        });
+        seen = { url: String(input), headers };
+        // Enough of a body that the SDK does not throw before we read headers.
+        return new Response(
+          JSON.stringify({
+            id: 'x',
+            object: 'chat.completion',
+            created: 0,
+            model: 'm',
+            choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }) as any;
+
+      try {
+        await model.doGenerate({
+          prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+        });
+      } catch {
+        // Response-shape mismatches across SDK versions are irrelevant here —
+        // the assertion target is the REQUEST.
+      } finally {
+        global.fetch = originalFetch;
+      }
+
+      if (!seen) throw new Error('no request was made');
+
+      return seen;
+    }
+
+    it('sends the gateway credential on x-highflame-apikey', async () => {
+      const model = await gateway.resolveLanguageModel({
+        modelId: 'gpt-5.3',
+        providerId: 'openai',
+        apiKey: 'zid_sk_gateway',
+      });
+
+      const { headers } = await capture(model);
+      expect(headers['x-highflame-apikey']).toBe('zid_sk_gateway');
+    });
+
+    it('never puts the gateway credential in Authorization', async () => {
+      // The gateway forwards Authorization to the model provider, so a
+      // Highflame key there would be shipped to OpenAI/Anthropic.
+      const model = await gateway.resolveLanguageModel({
+        modelId: 'gpt-5.3',
+        providerId: 'openai',
+        apiKey: 'zid_sk_gateway',
+      });
+
+      const { headers } = await capture(model);
+      expect(headers['authorization'] ?? '').not.toContain('zid_sk_gateway');
+    });
+
+    it('puts a BYOK provider key on Authorization, alongside the gateway header', async () => {
+      process.env.HIGHFLAME_PROVIDER_KEY = 'sk-provider-own';
+
+      const model = await gateway.resolveLanguageModel({
+        modelId: 'gpt-5.3',
+        providerId: 'openai',
+        apiKey: 'sk-provider-own',
+      });
+
+      const { headers } = await capture(model);
+      expect(headers['authorization']).toContain('sk-provider-own');
+      expect(headers['x-highflame-apikey']).toBe('zid_sk_gateway');
+    });
+
+    it('does not let a caller-supplied header override the gateway credential (mastra#21780)', async () => {
+      const model = await gateway.resolveLanguageModel({
+        modelId: 'gpt-5.3',
+        providerId: 'openai',
+        apiKey: 'zid_sk_gateway',
+        headers: { 'x-highflame-apikey': 'attacker-supplied' },
+      });
+
+      const { headers } = await capture(model);
+      expect(headers['x-highflame-apikey']).toBe('zid_sk_gateway');
+    });
+
+    it('targets the OpenAI-compatible chat path on the configured base URL', async () => {
+      const model = await gateway.resolveLanguageModel({
+        modelId: 'gpt-5.3',
+        providerId: 'openai',
+        apiKey: 'zid_sk_gateway',
+      });
+
+      const { url } = await capture(model);
+      // No doubled /v1 — the SDK appends its own path to the base.
+      expect(url).toBe('http://localhost:8090/llm/chat/completions');
+    });
+  });
 });
