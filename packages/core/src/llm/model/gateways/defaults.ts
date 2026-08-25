@@ -1,4 +1,5 @@
 import { PROVIDER_REGISTRY } from '../provider-registry.js';
+import { HighflameGateway } from './highflame.js';
 import { MastraGateway } from './mastra.js';
 import { ModelsDevGateway } from './models-dev.js';
 import { NetlifyGateway } from './netlify.js';
@@ -9,6 +10,7 @@ function getStaticProvidersByGateway(name: string) {
 
 export const defaultGateways = [
   new NetlifyGateway(),
+  new HighflameGateway(),
   new MastraGateway(),
   new ModelsDevGateway(getStaticProvidersByGateway(`models.dev`)),
 ];

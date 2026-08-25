@@ -13,6 +13,7 @@ export {
   type AzureOpenAIGatewayConfig,
   type AzureTokenCredential,
 } from './azure.js';
+export { HighflameGateway } from './highflame.js';
 export { ModelsDevGateway } from './models-dev.js';
 export { MastraGateway, type MastraGatewayConfig } from './mastra.js';
 export { NetlifyGateway } from './netlify.js';
