@@ -1,5 +1,15 @@
 # @mastra/code-sdk
 
+## 1.5.0-alpha.10
+
+### Minor Changes
+
+- Added Parallel as a configured web search provider in Mastra Code, alongside Tavily. Set PARALLEL_API_KEY to enable Parallel-backed web_search and web_extract tools, and pick your default provider in the TUI under /settings → Web search provider (providers are selectable only while their API key is configured; Auto uses the first configured key). ([#22216](https://github.com/mastra-ai/mastra/pull/22216))
+
+  ```bash
+  PARALLEL_API_KEY=your-api-key npx mastracode --prompt "Use web_search to find the latest Mastra release"
+  ```
+
 ## 1.5.0-alpha.9
 
 ### Patch Changes

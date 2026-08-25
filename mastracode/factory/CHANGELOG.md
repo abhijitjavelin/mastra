@@ -1,5 +1,12 @@
 # @mastra/factory
 
+## 0.10.0-alpha.10
+
+### Patch Changes
+
+- Updated dependencies [[`41c24e3`](https://github.com/mastra-ai/mastra/commit/41c24e376e1c61974af9aa0b48d4e0091e476dcc)]:
+  - @mastra/code-sdk@1.5.0-alpha.10
+
 ## 0.10.0-alpha.9
 
 ### Patch Changes
