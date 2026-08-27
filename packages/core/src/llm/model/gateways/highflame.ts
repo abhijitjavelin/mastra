@@ -86,7 +86,9 @@ export class HighflameGateway extends MastraModelGateway {
       apiKeyEnvVar: HIGHFLAME_API_KEY_ENV,
       apiKeyHeader: HIGHFLAME_API_KEY_HEADER,
       url: this.resolveBaseUrl(),
-      docUrl: 'https://docs.highflame.ai/ai-gateway',
+      // No docUrl: there is no public docs page to point at yet
+      // (docs.highflame.com currently fails TLS, docs.highflame.ai 404s), and a
+      // dead link in the model catalog is worse than an absent optional field.
     };
 
     // Keyed by the gateway id so the registry generator does not double the
