@@ -8,18 +8,26 @@ import { MASTRA_USER_AGENT } from './constants.js';
 /**
  * Header the Highflame AI Gateway authenticates on.
  *
- * Deliberately NOT `Authorization`. On Highflame's LLM mount `Authorization`
- * belongs to the caller's UPSTREAM provider credential (BYOK), which the
- * gateway forwards untouched to the model provider. Putting the Highflame
- * credential there would both fail to authenticate and ship a Highflame key to
- * OpenAI/Anthropic. The two credentials need two slots.
+ * Deliberately NOT `Authorization`: the gateway forwards that header untouched
+ * to the model provider, so a Highflame credential placed there would fail to
+ * authenticate AND be shipped to OpenAI/Anthropic.
  */
 const HIGHFLAME_API_KEY_HEADER = 'x-highflame-apikey';
 
 const HIGHFLAME_API_KEY_ENV = 'HIGHFLAME_API_KEY';
 const HIGHFLAME_GATEWAY_URL_ENV = 'HIGHFLAME_GATEWAY_URL';
 
-const DEFAULT_BASE_URL = 'https://api.highflame.ai/v1/ai-gateway/llm';
+/**
+ * SaaS gateway. Verified against the deployed service rather than taken from
+ * documentation: `gateway.highflame.ai/healthz` answers 200 and `/llm/healthz`
+ * answers 401 (the mount exists, auth required). The `api.highflame.ai/v1/
+ * ai-gateway/llm` shape that appears in some Highflame docs and error hints
+ * 404s today, so it is deliberately not the default.
+ *
+ * Override with HIGHFLAME_GATEWAY_URL for dev (`gateway-dev.highflame.dev/llm`),
+ * self-hosted, or local (`http://localhost:8090/llm`).
+ */
+const DEFAULT_BASE_URL = 'https://gateway.highflame.ai/llm';
 
 /**
  * Providers the gateway routes, with a representative model per provider.

@@ -83,8 +83,10 @@ describe('HighflameGateway', () => {
   });
 
   describe('buildUrl', () => {
-    it('defaults to the SaaS gateway', async () => {
-      await expect(gateway.buildUrl('openai/gpt-5.3')).resolves.toBe('https://api.highflame.ai/v1/ai-gateway/llm');
+    it('defaults to the SaaS gateway that actually serves the LLM mount', async () => {
+      // gateway.highflame.ai answers; the api.highflame.ai/v1/ai-gateway shape
+      // that appears in some docs and error hints 404s.
+      await expect(gateway.buildUrl('openai/gpt-5.3')).resolves.toBe('https://gateway.highflame.ai/llm');
     });
 
     it('honours HIGHFLAME_GATEWAY_URL for self-hosted and local stacks', async () => {
