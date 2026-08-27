@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { HighflameGateway } from './highflame';
 
-const ENV_KEYS = ['HIGHFLAME_API_KEY', 'HIGHFLAME_GATEWAY_URL', 'HIGHFLAME_PROJECT_ID', 'HIGHFLAME_PROVIDER_KEY'];
+const ENV_KEYS = ['HIGHFLAME_API_KEY', 'HIGHFLAME_GATEWAY_URL'];
 
 describe('HighflameGateway', () => {
   let gateway: HighflameGateway;
@@ -98,9 +98,10 @@ describe('HighflameGateway', () => {
       await expect(gateway.buildUrl('openai/gpt-5.3')).resolves.toBe('http://localhost:8090/llm');
     });
 
-    it('appends the project id when scoping to a sub-tenant project', async () => {
-      process.env.HIGHFLAME_GATEWAY_URL = 'http://localhost:8090/llm';
-      process.env.HIGHFLAME_PROJECT_ID = 'proj_123';
+    it('carries a project-scoped path straight through', async () => {
+      // A sub-tenant project is a path segment, so it needs no setting of its
+      // own — it is part of the base URL.
+      process.env.HIGHFLAME_GATEWAY_URL = 'http://localhost:8090/llm/proj_123';
       await expect(gateway.buildUrl('openai/gpt-5.3')).resolves.toBe('http://localhost:8090/llm/proj_123');
     });
   });
@@ -130,28 +131,13 @@ describe('HighflameGateway', () => {
       expect(auth.headers).toEqual({ 'x-highflame-apikey': 'zid_sk_abc' });
     });
 
-    it('omits apiKey entirely when no BYOK key is configured', async () => {
+    it('never returns apiKey at all', async () => {
       process.env.HIGHFLAME_API_KEY = 'zid_sk_abc';
       const auth = await gateway.resolveAuth(request);
-      // If the Highflame credential leaked into apiKey, the AI SDK would send
-      // it as `Authorization: Bearer`, which the gateway forwards to the model
-      // provider as if it were a provider key.
+      // The AI SDK sends apiKey as `Authorization: Bearer`, and the gateway
+      // forwards that header upstream as if it were a provider key — so the
+      // Highflame credential must never travel in that slot.
       expect(auth.apiKey).toBeUndefined();
-    });
-
-    it('returns the BYOK provider key as apiKey when one is configured', async () => {
-      process.env.HIGHFLAME_API_KEY = 'zid_sk_abc';
-      process.env.HIGHFLAME_PROVIDER_KEY = 'sk-provider-own';
-      const auth = await gateway.resolveAuth(request);
-      expect(auth.apiKey).toBe('sk-provider-own');
-      expect(auth.headers?.['x-highflame-apikey']).toBe('zid_sk_abc');
-    });
-
-    it('never puts the gateway credential in apiKey even alongside BYOK', async () => {
-      process.env.HIGHFLAME_API_KEY = 'zid_sk_abc';
-      process.env.HIGHFLAME_PROVIDER_KEY = 'sk-provider-own';
-      const auth = await gateway.resolveAuth(request);
-      expect(auth.apiKey).not.toBe('zid_sk_abc');
     });
   });
 
@@ -276,7 +262,6 @@ describe('HighflameGateway', () => {
       const model = await gateway.resolveLanguageModel({
         modelId: 'gpt-5.3',
         providerId: 'openai',
-        apiKey: 'zid_sk_gateway',
       });
 
       const { headers } = await capture(model);
@@ -289,32 +274,16 @@ describe('HighflameGateway', () => {
       const model = await gateway.resolveLanguageModel({
         modelId: 'gpt-5.3',
         providerId: 'openai',
-        apiKey: 'zid_sk_gateway',
       });
 
       const { headers } = await capture(model);
       expect(headers['authorization'] ?? '').not.toContain('zid_sk_gateway');
     });
 
-    it('puts a BYOK provider key on Authorization, alongside the gateway header', async () => {
-      process.env.HIGHFLAME_PROVIDER_KEY = 'sk-provider-own';
-
-      const model = await gateway.resolveLanguageModel({
-        modelId: 'gpt-5.3',
-        providerId: 'openai',
-        apiKey: 'sk-provider-own',
-      });
-
-      const { headers } = await capture(model);
-      expect(headers['authorization']).toContain('sk-provider-own');
-      expect(headers['x-highflame-apikey']).toBe('zid_sk_gateway');
-    });
-
     it('does not let a caller-supplied header override the gateway credential (mastra#21780)', async () => {
       const model = await gateway.resolveLanguageModel({
         modelId: 'gpt-5.3',
         providerId: 'openai',
-        apiKey: 'zid_sk_gateway',
         headers: { 'x-highflame-apikey': 'attacker-supplied' },
       });
 
@@ -326,7 +295,6 @@ describe('HighflameGateway', () => {
       const model = await gateway.resolveLanguageModel({
         modelId: 'gpt-5.3',
         providerId: 'openai',
-        apiKey: 'zid_sk_gateway',
       });
 
       const { url } = await capture(model);

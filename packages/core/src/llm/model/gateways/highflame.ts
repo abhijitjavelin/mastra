@@ -18,15 +18,6 @@ const HIGHFLAME_API_KEY_HEADER = 'x-highflame-apikey';
 
 const HIGHFLAME_API_KEY_ENV = 'HIGHFLAME_API_KEY';
 const HIGHFLAME_GATEWAY_URL_ENV = 'HIGHFLAME_GATEWAY_URL';
-const HIGHFLAME_PROJECT_ID_ENV = 'HIGHFLAME_PROJECT_ID';
-
-/**
- * Optional BYOK provider key. When set it rides on `Authorization` and the
- * gateway forwards it to the upstream provider, so the caller pays the provider
- * directly. When unset the gateway resolves a credential for the tenant itself
- * (its "brokered" mode).
- */
-const HIGHFLAME_PROVIDER_KEY_ENV = 'HIGHFLAME_PROVIDER_KEY';
 
 const DEFAULT_BASE_URL = 'https://api.highflame.ai/v1/ai-gateway/llm';
 
@@ -100,16 +91,15 @@ export class HighflameGateway extends MastraModelGateway {
    *
    * The SDK appends its own standard path (`/v1/chat/completions`,
    * `/v1/messages`), so a base that already ends in `/v1` would produce
-   * `/v1/v1/chat/completions` and 404. `HIGHFLAME_PROJECT_ID` scopes requests
-   * to a sub-tenant project.
+   * `/v1/v1/chat/completions` and 404.
+   *
+   * Project scoping needs no setting of its own: a sub-tenant project is a
+   * path segment, so point HIGHFLAME_GATEWAY_URL at `.../llm/<project_id>`.
    */
   private resolveBaseUrl(envVars?: Record<string, string> | typeof process.env): string {
     const configured = envVars?.[HIGHFLAME_GATEWAY_URL_ENV] || process.env[HIGHFLAME_GATEWAY_URL_ENV];
-    const base = (configured || DEFAULT_BASE_URL).replace(/\/+$/, '');
 
-    const projectId = envVars?.[HIGHFLAME_PROJECT_ID_ENV] || process.env[HIGHFLAME_PROJECT_ID_ENV];
-
-    return projectId ? `${base}/${projectId}` : base;
+    return (configured || DEFAULT_BASE_URL).replace(/\/+$/, '');
   }
 
   async buildUrl(_modelId: string, envVars?: Record<string, string>): Promise<string> {
@@ -135,20 +125,17 @@ export class HighflameGateway extends MastraModelGateway {
 
   /**
    * Put the Highflame credential on its own header and leave `Authorization`
-   * for the optional BYOK provider key.
+   * alone.
    *
-   * Returning `apiKey` only when a BYOK key is actually configured is the point
-   * of this hook: if the Highflame credential were returned as `apiKey`, the AI
-   * SDK would send it as `Authorization: Bearer …`, which the gateway forwards
-   * upstream as if it were a provider key.
+   * Deliberately never returns `apiKey`: the AI SDK sends that as
+   * `Authorization: Bearer …`, and the gateway forwards that header upstream as
+   * if it were a provider key — so returning the Highflame credential there
+   * would ship it to OpenAI/Anthropic. The gateway resolves the model
+   * credential for the tenant itself.
    */
   async resolveAuth(request: GatewayAuthRequest): Promise<GatewayAuthResult> {
-    const apiKey = await this.getApiKey(request.routerId);
-    const providerKey = process.env[HIGHFLAME_PROVIDER_KEY_ENV];
-
     return {
-      ...(providerKey ? { apiKey: providerKey } : {}),
-      headers: { [HIGHFLAME_API_KEY_HEADER]: apiKey },
+      headers: { [HIGHFLAME_API_KEY_HEADER]: await this.getApiKey(request.routerId) },
       source: 'gateway',
     };
   }
@@ -156,12 +143,11 @@ export class HighflameGateway extends MastraModelGateway {
   async resolveLanguageModel({
     modelId,
     providerId,
-    apiKey,
     headers,
   }: {
     modelId: string;
     providerId: string;
-    apiKey: string;
+    apiKey?: string;
     headers?: Record<string, string>;
   }): Promise<GatewayLanguageModel> {
     const baseURL = await this.buildUrl(`${providerId}/${modelId}`);
@@ -172,8 +158,6 @@ export class HighflameGateway extends MastraModelGateway {
     // same defect as mastra#21780, where caller headers overrode Mastra's own
     // gateway authorization. The environment is the only authoritative source.
     const highflameKey = await this.getApiKey(modelId);
-    const byokKey = process.env[HIGHFLAME_PROVIDER_KEY_ENV] ?? '';
-    const usingByok = apiKey === byokKey && byokKey !== '';
 
     // Order matters: the caller's headers are spread FIRST so the Highflame
     // credential below cannot be displaced by one of the same name (mastra#21780).
@@ -195,7 +179,7 @@ export class HighflameGateway extends MastraModelGateway {
       // below, which is what an unrecognised provider prefix falls through to.
       if (providerId === 'anthropic' || /(^|\.)anthropic\./.test(modelId) || modelId.startsWith('arn:')) {
         return createAnthropic({
-          apiKey: usingByok ? byokKey : '',
+          apiKey: '',
           baseURL: `${baseURL}/v1/`,
           headers: { 'anthropic-version': '2023-06-01', ...gatewayHeaders },
         })(qualifiedModel);
@@ -211,7 +195,7 @@ export class HighflameGateway extends MastraModelGateway {
     // handler, so a Google-SDK request would 404.
     return createOpenAICompatible({
       name: `highflame.${providerId}`,
-      apiKey: usingByok ? byokKey : '',
+      apiKey: '',
       baseURL,
       headers: gatewayHeaders,
       supportsStructuredOutputs: true,
